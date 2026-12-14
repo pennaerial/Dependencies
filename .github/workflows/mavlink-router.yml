@@ -8,66 +8,67 @@ on:
       - mavlink-router
       - packaging/mavlink-router/**
       - scripts/build_mavlink_router_arm.sh
-      - scripts/tests/mavlink_router_*
+      - scripts/tests/mavlink_router_install.sh
       - .github/workflows/mavlink-router.yml
   pull_request:
     paths:
       - mavlink-router
       - packaging/mavlink-router/**
       - scripts/build_mavlink_router_arm.sh
-      - scripts/tests/mavlink_router_*
+      - scripts/tests/mavlink_router_install.sh
       - .github/workflows/mavlink-router.yml
 
 permissions:
-  contents: read
+  contents: write
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
 
 jobs:
   package:
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 15
-    outputs:
-      version: ${{ steps.build.outputs.version }}
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+
       - name: Install build tools
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends build-essential meson ninja-build pkg-config
+
       - name: Build Debian package
-        id: build
+        run: ./scripts/build_mavlink_router_arm.sh
+
+      - name: Test Debian package on fresh Ubuntu 24.04 container
         run: |
-          ./scripts/build_mavlink_router_arm.sh
-          echo "version=$(awk '/^Version:/{print $2}' packaging/mavlink-router/control)" >> "$GITHUB_OUTPUT"
-      - name: Install and test forwarding on clean Ubuntu 24.04
-        run: |
-          docker run --rm \
-            --mount "type=bind,src=$PWD/dist,dst=/packages,readonly" \
+          docker run --rm --platform linux/arm64 \
+            --mount "type=bind,src=$PWD/dist/mavlink-router,dst=/packages,readonly" \
             --mount "type=bind,src=$PWD/scripts/tests,dst=/tests,readonly" \
             ubuntu:24.04 bash /tests/mavlink_router_install.sh
-      - uses: actions/upload-artifact@v4
-        with:
-          name: mavlink-router-noble-arm64
-          path: dist/mavlink-router-noble-arm64.tar.gz
-          if-no-files-found: error
 
-  release:
-    needs: package
-    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
-    runs-on: ubuntu-24.04
-    permissions:
-      contents: write
-    steps:
-      - uses: actions/download-artifact@v4
-        with:
-          name: mavlink-router-noble-arm64
-      - name: Publish the tested package once per Debian version
+      - name: Create deployment archive
+        run: tar -czf dist/mavlink-router-noble-arm64.tar.gz -C dist/mavlink-router .
+
+      - name: Publish releases
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-          TAG: mavlink-router-${{ needs.package.outputs.version }}
         run: |
-          gh release create "$TAG" mavlink-router-noble-arm64.tar.gz \
-            --target "$GITHUB_SHA" --latest=false --title "$TAG" \
-            --notes "MAVLink Router for Ubuntu 24.04 ARM64. Built from $GITHUB_SHA."
+          set -euo pipefail
+          rolling_tag="mavlink-router-latest"
+          notes="MAVLink Router for Ubuntu 24.04 ARM64. Built from $GITHUB_SHA."
+          for tag in "mavlink-router-${GITHUB_SHA}" "$rolling_tag"; do
+            if ! gh release view "$tag" >/dev/null 2>&1; then
+              gh release create "$tag" --target "$GITHUB_SHA" --draft --title "$tag" --notes "$notes"
+            fi
+            gh release upload "$tag" dist/mavlink-router-noble-arm64.tar.gz --clobber
+            gh release edit "$tag" --draft=false --latest=false --notes "$notes"
+          done
+
+          # Publishing creates the tag on the first run. Advance it on later runs.
+          gh api --method PATCH "repos/${GH_REPO}/git/refs/tags/${rolling_tag}" \
+            -f sha="$GITHUB_SHA" -F force=true >/dev/null

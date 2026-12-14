@@ -14,7 +14,7 @@ if ! git -C "$headers" cat-file -e "$headers_rev^{commit}" 2>/dev/null; then
     git -C "$headers" fetch --depth=1 origin "$headers_rev"
 fi
 
-mkdir -p .build dist
+mkdir -p .build dist/mavlink-router
 work=$(mktemp -d "$PWD/.build/mavlink-router.XXXXXXXX")
 trap 'rm -rf -- "$work"' EXIT
 # Keep the submodule pristine and retain git metadata for the version banner.
@@ -31,20 +31,13 @@ if ! LC_ALL=C readelf -h "$binary" | grep -q 'Machine:.*AArch64'; then
     exit 1
 fi
 
-# Ship only the executable and its documentation. ROS owns the serial port
-# lifecycle, so installing the upstream systemd service would race the launch.
+# ROS owns the serial port, so leave out the upstream systemd service.
 root="$work/package"
-doc="$root/usr/share/doc/pennair-mavlink-router"
 install -Dm644 packaging/mavlink-router/control "$root/DEBIAN/control"
 install -Dm755 "$binary" "$root/usr/bin/mavlink-routerd"
-install -Dm644 "$work/src/LICENSE" "$doc/copyright"
-printf 'mavlink-router %s\nc_library_v2 %s\n' "$router_rev" "$headers_rev" > "$doc/source-revision.txt"
+install -Dm644 "$work/src/LICENSE" "$root/usr/share/doc/pennair-mavlink-router/copyright"
 
-mkdir "$work/release"
-dpkg-deb --root-owner-group --build "$root" "$work/release/"
-(
-    cd "$work/release"
-    sha256sum ./*.deb > SHA256SUMS
-    cp "$doc/source-revision.txt" .
-)
-tar -czf dist/mavlink-router-noble-arm64.tar.gz -C "$work/release" .
+dpkg-deb --root-owner-group --build "$root" dist/mavlink-router/
+cd dist/mavlink-router
+printf 'mavlink-router %s\nc_library_v2 %s\n' "$router_rev" "$headers_rev" > source-revision.txt
+sha256sum ./*.deb > SHA256SUMS
