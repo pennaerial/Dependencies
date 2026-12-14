@@ -13,3 +13,6 @@
 [submodule "libcamera"]
 	path = libcamera
 	url = https://github.com/raspberrypi/libcamera.git
+[submodule "mavlink-router"]
+	path = mavlink-router
+	url = https://github.com/mavlink-router/mavlink-router.git

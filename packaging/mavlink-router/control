@@ -1,0 +1,11 @@
+Package: pennair-mavlink-router
+Version: 4.0-1
+Architecture: arm64
+Section: net
+Priority: optional
+Maintainer: Penn Aerial Robotics <software@pennaerial.com>
+Depends: libc6, libgcc-s1, libstdc++6
+Homepage: https://github.com/mavlink-router/mavlink-router
+Description: MAVLink Router for PennAiR on Ubuntu 24.04 ARM64
+ Routes PX4 MAVLink between a UART and UDP endpoints. The hardware launch
+ manages the process and its endpoints.
